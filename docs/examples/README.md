@@ -10,12 +10,12 @@ example is a directory with:
   representative
 
 Every example is run from the kii repo root (`cd kii && ./build/kii ...`).
-All eight were last run against their `expected.txt` at v2.6.0. Byte-exact
+All eight were last run against their `expected.txt` at v2.8.0. Byte-exact
 reproduction across minor cuts is part of the [v1.0 stable-emit contract](../adr/0003-color-tier-discipline.md);
 when a release changes emitted bytes on purpose, as v1.6.4 did for
-transparent pixels, v1.8.0 for the emit encoding, v1.9.0 for sampling and
-v2.1.0 for the half-block glyph choice,
-the CHANGELOG lists it and the affected example says so.
+transparent pixels, v1.8.0 for the emit encoding, v1.9.0 for sampling,
+v2.1.0 for the half-block glyph choice and v2.8.0 for JPEG colour (no example
+uses a JPEG), the CHANGELOG lists it and the affected example says so.
 
 ## Index
 

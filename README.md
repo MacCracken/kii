@@ -2,13 +2,13 @@
 
 **kii** (Hawaiian: *image / picture / likeness*) — image → ANSI/ASCII-art converter for terminal display.
 
-Cyrius-native equivalent of [`chafa`](https://hpjansson.org/chafa/) / [`jp2a`](https://github.com/Talinx/jp2a) / [`viu`](https://github.com/atanunq/viu). Reads raster image input (PNG, baseline JPEG, BMP, and GIF first-frame), quantizes to a terminal-renderable color palette + glyph set, emits ANSI escape sequences sized to the terminal's cols × rows.
+Cyrius-native equivalent of [`chafa`](https://hpjansson.org/chafa/) / [`jp2a`](https://github.com/Talinx/jp2a) / [`viu`](https://github.com/atanunq/viu). Reads raster image input (PNG, JPEG, BMP, and GIF first-frame), quantizes to a terminal-renderable color palette + glyph set, emits ANSI escape sequences sized to the terminal's cols × rows.
 
 ## Status
 
-**v2.7.0** (2026-10-30). Four input formats through the [`chitra`](https://github.com/MacCracken/chitra) substrate, four render lanes and three image protocols (iTerm2, kitty, Sixel), terminal-fit geometry at the terminal's own cell shape. Builds on host, on the AGNOS target (`--agnos`), and on aarch64; each release ships a binary for all three (§ Building).
+**v2.8.0** (2026-12-24). Four input formats through the [`chitra`](https://github.com/MacCracken/chitra) substrate, four render lanes and three image protocols (iTerm2, kitty, Sixel), terminal-fit geometry at the terminal's own cell shape. Builds on host, on the AGNOS target (`--agnos`), and on aarch64; each release ships a binary for all three (§ Building).
 
-`kii image.png` reads any spec-clean PNG (greyscale / RGB / palette / grey+alpha / RGBA, bit depths 1/2/4/8/16, interlaced or not), a **baseline JPEG** (`kii photo.jpg` — greyscale / YCbCr / RGB, 4:4:4 / 4:2:2 / 4:2:0), a **BMP** (`BI_RGB` 1/4/8/16/24/32 bpp, RLE4/RLE8, BITFIELDS) or a **GIF** (first frame), quantizes to a colour tier (the 16 ANSI colours by default; 8, 256 or 24-bit truecolour on request), optionally dithered, and emits half-block (`▀`) glyphs to stdout sized to the terminal (or, on request, text glyphs, also as dark-on-light or plain text, the full Block Elements set, or Braille dots):
+`kii image.png` reads any spec-clean PNG (greyscale / RGB / palette / grey+alpha / RGBA, bit depths 1/2/4/8/16, interlaced or not), a **JPEG** (`kii photo.jpg` — baseline or progressive, greyscale / YCbCr / RGB, 4:4:4 / 4:2:2 / 4:2:0), a **BMP** (`BI_RGB` 1/4/8/16/24/32 bpp, RLE4/RLE8, BITFIELDS) or a **GIF** (first frame), quantizes to a colour tier (the 16 ANSI colours by default; 8, 256 or 24-bit truecolour on request), optionally dithered, and emits half-block (`▀`) glyphs to stdout sized to the terminal (or, on request, text glyphs, also as dark-on-light or plain text, the full Block Elements set, or Braille dots):
 
 ```
 $ kii tests/fixtures/RAMGON.png        # renders half-block ANSI to the terminal
@@ -16,7 +16,7 @@ $ kii --verbose tests/fixtures/RAMGON.png > out.ansi
 tests/fixtures/RAMGON.png: 1152x925 1065600 pixels (RGBA) → 16-color   # (stderr, --verbose)
 ```
 
-Terminal size auto-detects on a TTY (`cols × rows`); non-TTY output falls back to an 80×24 BBS-default frame. On AGNOS the console grid is read from the framebuffer via the `winsize` syscall (darshana branch), so output sizes to the real console rather than the 80×24 default.
+Terminal size auto-detects on a TTY (`cols × rows`); non-TTY output falls back to an 80×24 BBS-default frame. On AGNOS the console grid is read from the framebuffer via the `winsize` syscall (darshana branch), so output sizes to the real console rather than the 80×24 default; in a terminal emulator that sets its window's size, it is that window's grid (since v2.8.0).
 
 See [`docs/development/state.md`](docs/development/state.md) for the current snapshot, [`docs/development/roadmap.md`](docs/development/roadmap.md) for what is still open (it is forward-facing only — shipped work is deleted from it, not checked off), and [`CHANGELOG.md`](CHANGELOG.md) for the full release record.
 
@@ -107,20 +107,30 @@ shared substrate, which is the point:
   writes glyphs and newlines only, with no escapes. Both are `--mode ascii` only
   ([ADR 0007](docs/adr/0007-rendering-mode-taxonomy.md) § v2.2.0). Every other frame is
   byte-identical to 2.1.0.
+- **v2.3.0** — a fourth lane, `--mode braille`: 2 × 4 dots a cell in one colour, on the
+  terminal's own background ([ADR 0013](docs/adr/0013-braille-lane.md)).
+- **v2.4.0 → v2.6.0** — the image protocols, one a release: `--mode iterm`, `--mode kitty` and
+  `--mode sixel` ([ADR 0014](docs/adr/0014-tier-3-image-protocols.md)).
+- **v2.7.0** — every lane at the terminal's own cell shape, measured from the window's size in
+  pixels, or given by `--cell-size` ([ADR 0015](docs/adr/0015-measured-cell.md)).
+- **v2.8.0** — cyrius 6.7.24 and every dependency at its newest tag. **Progressive JPEGs** render,
+  and a JPEG with reduced colour resolution, as most photos have, is drawn from interpolated
+  colour ([ADR 0008](docs/adr/0008-jpeg-via-chitra.md) § v2.8.0). Large images render 4 to 8
+  times faster, and reading a file costs its own size in memory.
 
 ### Supported input formats
 
 All four arrive from the [`chitra`](https://github.com/MacCracken/chitra) substrate — kii carries no decoder of its own (see [ADR 0006](docs/adr/0006-adopt-chitra-decoder.md)):
 
 - **PNG** — the full matrix: bit depths 1/2/4/8/16, every color type, Adam7 interlace (since v1.2.2)
-- **Baseline JPEG** — greyscale + YCbCr (since v1.4.0), Adobe-APP14 **RGB** (since v1.5.0); 4:4:4 / 4:2:2 / 4:2:0 plus general `Hi,Vi` box upsampling; interleaved / non-interleaved / multi-scan; DRI/RST restart markers
+- **JPEG** — baseline (since v1.4.0) and progressive (since v2.8.0): greyscale + YCbCr, Adobe-APP14 **RGB** (since v1.5.0); 4:4:4 / 4:2:2 / 4:2:0, with the colour interpolated as libjpeg-turbo does it (since v2.8.0), plus general `Hi,Vi` box upsampling; interleaved / non-interleaved / multi-scan; DRI/RST restart markers
 - **BMP** — `BI_RGB` 1/4/8/16/24/32 bpp, `BI_RLE4`/`BI_RLE8`, `BI_BITFIELDS` with V4/V5 headers (since v1.5.0)
 - **GIF** — GIF87a/89a, LZW, interlaced; **first frame only** (since v1.5.0)
 
 ### Not yet supported (deferred per scope)
 
 - **Animated GIF beyond frame 1** — kii is a still-frame renderer; chitra decodes the first frame by design (chitra ADR 0005)
-- **Progressive / arithmetic / 12-bit / CMYK JPEG** — rejected cleanly as `unsupported JPEG feature …` (chitra is baseline-only)
+- **Extended-sequential (SOF1), arithmetic-coded, 12-bit, lossless and CMYK JPEG** — rejected cleanly as `unsupported JPEG feature …`; chitra refuses them
 
 ## Usage
 
@@ -187,9 +197,9 @@ The world prior art (`chafa`) ships every tier from monochrome through 24-bit tr
 ## Substrate
 
 - [`sankoch`](https://github.com/MacCracken/sankoch) — DEFLATE/zlib decompression. **Wired at v0.4.0** for PNG IDAT decompression. (Now folded into Cyrius stdlib at v5.8.65, so it's a stdlib-list add, not an external git dep.)
-- [`darshana`](https://github.com/MacCracken/darshana) — TTY/ANSI primitives (color escape sequences, cursor positioning, `tty_winsize`). External dep since v0.6.0 / M5 when ANSI emit went live; pinned at `1.6.0` since v1.9.1. At v1.6.0 (darshana `1.3.0`) kii's own background-colour composer and its filename sanitizer moved onto darshana's `tty_bg_256_buf` and `tty_has_ctl`, both of which darshana built with kii as their first consumer.
-- [`cmdit`](https://github.com/MacCracken/cmdit) — getopt-long CLI parsing (the Cyrius stdlib `flags` parser productized and extended). **Adopted at v1.1.0** in the CLI re-fold: kii's own flag set seeded cmdit's design and kii is its first consumer, so the hand-rolled parser and the stdlib `flags` dep were both dropped. `src/cli.cyr` registers into a cmdit context. Pinned at `1.5.0` via `[deps.cmdit]`.
-- [`chitra`](https://github.com/MacCracken/chitra) — the image-decode substrate (pure-Cyrius PNG + JPEG + BMP + GIF → canonical RGBA8). **Forked from kii's own `src/png.cyr` and adopted back** at v1.2.0 (the PNG re-fold, [ADR 0006](docs/adr/0006-adopt-chitra-decoder.md)) when `mabda` became the second consumer; `src/png.cyr` is now a thin adapter calling `chitra_image_decode`. JPEG arrived on the `chitra 0.3.0` re-pin at v1.4.0 ([ADR 0008](docs/adr/0008-jpeg-via-chitra.md)); BMP + GIF on the `chitra 1.0.0` re-pin at v1.5.0, with **no decode change at all** ([ADR 0009](docs/adr/0009-bmp-gif-via-chitra.md)); PNGs past 16 MiB of scanlines on the `chitra 1.3.x` re-pin at v1.9.1. Pinned at `1.3.1` via `[deps.chitra]`.
+- [`darshana`](https://github.com/MacCracken/darshana) — TTY/ANSI primitives (color escape sequences, cursor positioning, `tty_winsize`). External dep since v0.6.0 / M5 when ANSI emit went live; pinned at `1.8.1` since v2.8.0. At v1.6.0 (darshana `1.3.0`) kii's own background-colour composer and its filename sanitizer moved onto darshana's `tty_bg_256_buf` and `tty_has_ctl`, both of which darshana built with kii as their first consumer.
+- [`cmdit`](https://github.com/MacCracken/cmdit) — getopt-long CLI parsing (the Cyrius stdlib `flags` parser productized and extended). **Adopted at v1.1.0** in the CLI re-fold: kii's own flag set seeded cmdit's design and kii is its first consumer, so the hand-rolled parser and the stdlib `flags` dep were both dropped. `src/cli.cyr` registers into a cmdit context. Pinned at `1.5.3` via `[deps.cmdit]`.
+- [`chitra`](https://github.com/MacCracken/chitra) — the image-decode substrate (pure-Cyrius PNG + JPEG + BMP + GIF → canonical RGBA8). **Forked from kii's own `src/png.cyr` and adopted back** at v1.2.0 (the PNG re-fold, [ADR 0006](docs/adr/0006-adopt-chitra-decoder.md)) when `mabda` became the second consumer; `src/image.cyr` is now a thin adapter calling `chitra_image_decode`. JPEG arrived on the `chitra 0.3.0` re-pin at v1.4.0 ([ADR 0008](docs/adr/0008-jpeg-via-chitra.md)); BMP + GIF on the `chitra 1.0.0` re-pin at v1.5.0, with **no decode change at all** ([ADR 0009](docs/adr/0009-bmp-gif-via-chitra.md)); PNGs past 16 MiB of scanlines on the `chitra 1.3.x` re-pin at v1.9.1; progressive JPEG on the `chitra 1.4.x` re-pin at v2.8.0. Pinned at `1.4.2` via `[deps.chitra]`.
 - **In-repo palette + quantizer** (`src/palette.cyr` + `src/quant.cyr`) — Linux-console 16-color RGB table + nearest-colour Euclidean quantization at the tier `--color` selects (8, 16, 256 or truecolour), plus the ordered and Floyd-Steinberg dithering `--dither` selects. These two modules and the emit/downscale layer are the only image code kii still owns.
 
 ## Multi-source prior art
@@ -234,8 +244,8 @@ x86_64 Linux binary named `kii`.
 ### Running the test + bench + fuzz suites
 
 ```sh
-cyrius test                           # 1,246 assertions across 10 suites (cli/quant/render/ascii/blocks/braille/iterm/kitty/sixel/decode)
-cyrius build tests/kii.fcyr build/kii-fuzz && ./build/kii-fuzz   # 21 fuzz surfaces, 9,711,000 iters (arg/path/path-diff/envelope/geom/emit/PNG/JPEG/BMP/GIF/ASCII/area/blocks ×2/half-block rows/invert + none/braille/PNG writer/kitty/Sixel/cell)
+cyrius test                           # 1,270 assertions across 10 suites (cli/quant/render/ascii/blocks/braille/iterm/kitty/sixel/decode)
+cyrius build tests/kii.fcyr build/kii-fuzz && ./build/kii-fuzz   # 22 fuzz surfaces, 9,761,000 iters (arg/path/path-diff/envelope/geom/emit/PNG/JPEG/BMP/GIF/ASCII/area/blocks ×2/half-block rows/invert + none/braille/PNG writer/kitty/Sixel/cell/damaged progressive JPEG)
 ./scripts/gen-shape-table.sh --check                            # the ASCII glyph table is the generator's output (needs ImageMagick 7 + Liberation Mono)
 cyrius bench tests/kii.bcyr                                     # 13 benches (quantize, end-to-end, ASCII sampling, blocks, decode-latency)
 ```

@@ -555,3 +555,37 @@ kitty's own parser read all 911 corpus frames as one image each, with no reply.
 
 The 20th fuzz surface fails a frame whose bytes are not that grammar, or that decodes to anything
 but its input.
+
+## Amendment — v2.8.0 (progressive JPEG, and the costs again)
+
+**A new decoder path takes untrusted input.** chitra 1.4.0 decodes progressive JPEG, which kii
+refused by its marker through v2.7.0. chitra bounds the work: at most 256 scans, at most 14 over
+any one coefficient, and the pixel and byte caps of the other formats, checked before anything is
+allocated. kii adds the 22nd fuzz surface: `tests/fixtures/progressive.jpg` with one to four bytes
+changed, cut short a quarter of the time, 50,000 a run. A decoded image must be its own size and
+opaque, a refused one must have a line of its own, and the run fails if either never happens.
+
+**What an input can cost**, on the x86_64 dev host at `--width 80` (peak RSS, CPU time, single
+runs on a busy host, so the times are rough):
+
+| Input | File | v2.7.0 | v2.8.0 |
+|---|---:|---|---|
+| 255 MB, not an image | 255 MB | 514 MB, 1.5 s | 255 MB, 0.1 s |
+| 4096² black RGB8 PNG | 49 KB | 117 MB, 0.9 s | 113 MB, 0.2 s |
+| 4096² flat RGBA16 PNG, Adam7 | 151 KB | 323 MB, 3.7 s | 325 MB, 1.6 s |
+| 4096² plasma RGBA16 PNG | 91 MB | 497 MB, 21.9 s | 367 MB, 2.6 s |
+| 4096² plasma RGBA16 PNG, Adam7 | 97 MB | 637 MB, 18.8 s | 509 MB, 4.0 s |
+| 4096² noise RGBA16 PNG, Adam7, padded | 255 MB | 890 MB, 16.9 s | 635 MB, 4.4 s |
+| 4096² noise baseline JPEG, 4:4:4 at quality 100 | 69 MB | 306 MB, 22.5 s | 178 MB, 4.3 s |
+| 4096² flat progressive JPEG, 256 scans | 206 KB | refused | 210 MB, 3.4 s |
+| 4096² noise progressive JPEG, 4:4:4 at quality 100, 16 scans | 50 MB | refused | 256 MB, 9.2 s |
+| the same, padded | 255 MB | refused | 464 MB, 9.5 s |
+
+- **The worst memory falls from ~0.9 GB to ~0.64 GB**, still the padded Adam7 PNG, because the
+  read no longer keeps the buffers it outgrew.
+- **The worst time is now a progressive JPEG's**, about twice the heaviest PNG or baseline JPEG,
+  and under half of what those cost v2.7.0.
+- **A small file buys up to ~325 MB and ~3.4 s**, the first with 151 KB of PNG, the second with
+  206 KB of progressive JPEG.
+
+`ulimit -v` still holds kii lower, and a failed allocation is still reported.

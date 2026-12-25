@@ -26,7 +26,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 F="$REPO/tests/fixtures"
 
 IMAGES=("$F/RAMGON.png" "$F/color.gif" "$F/color.jpg" "$F/gradient.bmp" "$F/gradient.jpg"
-        "$F/oversize.png" "$F/visual-review/basn2c08.png" "$F/visual-review/basn3p08.png"
+        "$F/oversize.png" "$F/progressive.jpg" "$F/visual-review/basn2c08.png" "$F/visual-review/basn3p08.png"
         "$F/visual-review/basn6a08.png")
 LANES=("--width 40" "--width 80 --color 8" "--width 60 --color 256 --dither ordered"
        "--width 50 --color tc" "--width 40 --dither fs"

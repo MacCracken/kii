@@ -140,3 +140,43 @@ Every other `PNG_ERR_X` is now `IMG_ERR_X`. The text above keeps the names it wa
 
 This closes the deferral in § Error-space + naming: the rename it postponed is done, as
 its own release, so the JPEG wiring stayed the tight change this ADR wanted.
+
+## Amendment — v2.8.0 (progressive JPEG, and djpeg's pixels)
+
+chitra 1.4.0 decodes progressive JPEG, and the re-pin to 1.4.2 brings it to kii the way
+§ Consequences expected: a chitra release and a tag, with no decode change here. What moved in
+kii is what it says.
+
+**What decodes.** SOF0 and SOF2, at every sampling. A progressive file cut short decodes from the
+scans it has, provided each component had its first, and kii prints the same incomplete-JPEG
+warning a cut baseline file gets.
+
+**What is refused**, as `IMG_ERR_UNSUPPORTED`: arithmetic coding, 12-bit samples, extended
+sequential (SOF1), lossless and hierarchical modes, four components, and an Adobe colour
+transform chitra does not know. The line names them instead of "progressive" and
+"non-baseline". `tests/decode.tcyr` sends a stub of SOF1, SOF3, SOF5 and SOF9, so a chitra that
+learns one fails there and the line gets corrected. `CHITRA_ERR_JPEG_PROGRESSIVE` cannot happen
+any more; chitra keeps the code, so kii keeps its arm.
+
+**One refusal reads oddly.** chitra refuses a file of more than 256 scans before it decodes
+anything, and reports it as `CHITRA_ERR_DIMENSIONS`, its code for every work limit. kii prints
+the `image dimensions are zero or past the policy ceiling` line for it. chitra gives no way to
+tell the two apart, encoders write 6 to 20 scans, and the file is hostile, so the line stays.
+
+**⚠ The pixels changed.** § Decision promised unchanged PNG frames and says nothing of JPEG's.
+chitra 1.4.0 interpolates reduced colour as libjpeg-turbo does, where it repeated each sample
+over its block, and rounds the transform as libjpeg does. Compared through `--mode iterm`, whose
+PNG holds chitra's pixels as they are, with `djpeg` (libjpeg-turbo 3.2.1) on the corpus's 41
+JPEGs:
+
+| | identical to `djpeg` | the rest |
+|---|---:|---|
+| v2.7.0 | 3 | 28 differ: at 4:2:0 by 8–84 levels at most and 0.1–2.9 on average, at 4:4:4 by 1–3 at most; 10 progressive files refused |
+| v2.8.0 | 41 | — |
+
+The suite holds this with one file, `tests/fixtures/progressive.jpg` (33 × 25, 4:2:0, ten scans),
+by the CRC-32 of the pixels `djpeg` writes.
+
+**CMYK stays refused.** chitra 1.4.0 can return a four-component JPEG's ink samples
+(`chitra_jpeg_decode_cmyk`). Turning ink into screen colour without its profile is a guess, and
+nobody has asked kii to make it.

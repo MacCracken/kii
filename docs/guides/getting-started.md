@@ -1,7 +1,7 @@
 # Getting started with kii
 
 **kii** (Hawaiian: *image / picture / likeness*) renders a PNG,
-baseline JPEG, BMP or GIF (first frame) image into ANSI escape
+JPEG, BMP or GIF (first frame) image into ANSI escape
 sequences sized to your terminal. Pipe the output to
 your screen, capture it to a file, or feed it into a BBS/MUD app that
 wants pre-rendered terminal art.
@@ -77,7 +77,7 @@ Examples:
   kii --version                              # version + etymology
   kii --help                                 # this text
   kii image.png                              # render, fitted to the terminal
-  kii photo.jpg                              # baseline JPEG works too
+  kii photo.jpg                              # JPEG works too
   kii art.bmp                                # ...as do BMP and GIF (first frame)
   kii --verbose image.png                    # frame + dimensions/format on stderr
   kii --mode ascii image.png                 # text-glyph art (shape-vector, colored)
@@ -269,7 +269,7 @@ Reading and decoding the file:
 | Stderr line | Cause |
 |---|---|
 | `<path>: cannot open file` | File doesn't exist, no read permission, or another open/read error |
-| `<path>: is a directory, not an image file` | The path is a directory (since v1.6.4; it used to read "file exceeds size ceiling") |
+| `<path>: is a directory, not an image file` | The path is a directory (since v1.6.4; it used to read "file exceeds size ceiling"). On AGNOS since v2.8.0, on volumes whose directories the kernel lists by descriptor (ext2, ZFS); elsewhere there it reads `cannot open file` |
 | `<path>: file exceeds size ceiling (max 256 MB)` | Input larger than `KII_MAX_RAW_BYTES`; the read stops at the cap |
 | `<path>: unrecognized image format (expected PNG, JPEG, BMP, or GIF)` | Signature matched none of the four, including an empty or very short file |
 | `<path>: malformed PNG (bad chunk, ordering, or palette)` | PNG chunk length/type/order, IEND length, or palette violation (including an out-of-range palette index) |
@@ -281,7 +281,7 @@ Reading and decoding the file:
 | `<path>: CRC check failed` | Per-chunk CRC32 mismatch — PNG only; corruption or tampering |
 | `<path>: unsupported interlace method (only 0=none / 1=Adam7 are valid)` | A PNG interlace method other than 0 or 1 (Adam7 itself is supported) |
 | `<path>: unsupported bit depth for this color type (PNG § 11.2.2)` | A depth/colour-type pair the PNG spec forbids |
-| `<path>: unsupported JPEG feature (progressive, arithmetic, 12-bit, non-baseline, CMYK/4-component, or an Adobe colour transform)` | A valid JPEG that chitra's baseline decoder declines |
+| `<path>: unsupported JPEG feature (arithmetic coding, 12-bit, extended-sequential, lossless, hierarchical, CMYK/4-component, or an Adobe colour transform)` | A valid JPEG in a form chitra declines. Progressive files render since v2.8.0; this line named them before |
 | `<path>: unsupported BMP feature (bit depth, compression method, or channel mask)` | Bit depth outside `{1,4,8,16,24,32}`, a compression method chitra refuses (`BI_JPEG`, `BI_PNG`, OS/2 Huffman 1D, `BI_CMYK`), or a bad channel mask |
 | `<path>: unsupported image feature (unrecognized critical chunk, compression method, or color type)` | Unrecognized PNG critical chunk, compression or filter method, or colour type |
 | `<path>: no IDAT chunks (nothing to decode)` | Structurally valid PNG with zero pixel data |
@@ -289,9 +289,9 @@ Reading and decoding the file:
 | `<path>: DEFLATE decompression failed (corrupt IDAT)` | PNG inflate failed or produced the wrong byte count |
 | `<path>: corrupt GIF image data (bad LZW stream)` | GIF LZW stream is corrupt (since v1.6.4; it used to read "DEFLATE decompression failed") |
 | `<path>: invalid PNG filter type (spec § 9 allows 0–4)` | Filter byte ∉ {0,1,2,3,4} |
-| `<path>: image dimensions are zero or past the policy ceiling (max 16.7M px / 65535 per side / 256 MB)` | A zero width or height, or dimensions or compression ratio past the bomb-defence caps |
+| `<path>: image dimensions are zero or past the policy ceiling (max 16.7M px / 65535 per side / 256 MB)` | A zero width or height, or dimensions or compression ratio past the bomb-defence caps. Also a progressive JPEG of more than 256 scans (encoders write 6 to 20) |
 | `<path>: out of memory or image too large (possible decompression bomb)` | An allocation failed, or a PNG's compressed IDAT data past the 256 MB cap |
-| `<path>: image too large to decode (pixel data inflates past the decompressor's 16 MiB ceiling)` | No longer printed. v1.6.0 to v1.9.0 refused a valid PNG above about 5.6 megapixels of 8-bit RGB (4.2 of RGBA) with it; since v1.9.1 such a PNG renders, up to the 16.7M px ceiling. A very large one can take ~0.5–0.9 GB and several seconds |
+| `<path>: image too large to decode (pixel data inflates past the decompressor's 16 MiB ceiling)` | No longer printed. v1.6.0 to v1.9.0 refused a valid PNG above about 5.6 megapixels of 8-bit RGB (4.2 of RGBA) with it; since v1.9.1 such a PNG renders, up to the 16.7M px ceiling. A very large one can take ~0.4–0.6 GB and several seconds |
 | `<path>: image decode failed` | A decode error with no specific message. Not expected; please report it |
 
 After a successful decode:
@@ -340,7 +340,7 @@ A bad command line prints one `kii: …` line on stderr, then the
 | `kii: missing image path` | No path given |
 | `kii: too many arguments (expected one image path)` | More than one path |
 | `kii: out of memory` | The parser could not allocate |
-| `kii: could not read the full command line` | The command line is over 2 MiB, or `/proc` is unavailable |
+| `kii: could not read the full command line` | The command line is exactly 2 MiB long, or there is no memory for the copy. Through v2.7.0: over 2 MiB, or `/proc` unavailable |
 | `kii: argument parse error` | Any other parse error |
 
 Interlaced (Adam7) PNGs and sub-byte bit depths **are** supported — since v1.2.2.
@@ -364,9 +364,10 @@ such as U+202E, which are valid UTF-8; that is an accepted risk (see
 
 By design, deferred, or refused upstream:
 
-- **Progressive / arithmetic / 12-bit / CMYK JPEG** — rejected cleanly as
-  `unsupported JPEG feature …`. chitra is baseline-only; progressive would arrive
-  on a `[deps.chitra]` re-pin, exactly as the other formats did.
+- **Extended-sequential (SOF1), arithmetic-coded, 12-bit, lossless and CMYK
+  JPEG** — rejected cleanly as `unsupported JPEG feature …`. `cjpeg` writes SOF1
+  at `-quality 23` and below unless given `-baseline`. Baseline and progressive
+  files render.
 - **Animated GIF beyond the first frame** — kii is a still-frame renderer and
   chitra decodes frame 1 by design (chitra ADR 0005). A `.gif` renders its
   opening frame.
@@ -380,7 +381,6 @@ By design, deferred, or refused upstream:
   its opaque half's colour with `▀` or `▄`), but alpha at 128 or above is
   composited over black, so a soft anti-aliased edge darkens slightly on a
   light background.
-- **Sixel / Kitty / iTerm2 image protocols** — tier-3 work, open for 2.0.
 - **Filesystem traversal** — kii takes ONE path. Loop in the shell
   (`for f in *.png; do kii "$f" > "${f%.png}.ansi"; done`).
 - **Interactive resize / animation** — one frame in, one frame

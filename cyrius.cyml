@@ -1,11 +1,11 @@
 [package]
 name = "kii"
 version = "${file:VERSION}"
-description = "kii (Hawaiian: image / picture / likeness) — image → ANSI/ASCII-art converter for terminal display. Renders PNG, baseline JPEG, BMP and GIF (first frame) via the chitra substrate as half-block, ASCII-glyph or Block Elements frames in 8, 16 or 256 colours or truecolour, optionally dithered, sized to the terminal."
+description = "kii (Hawaiian: image / picture / likeness) — image → ANSI/ASCII-art converter for terminal display. Renders PNG, JPEG, BMP and GIF (first frame) via the chitra substrate as half-block, ASCII-glyph or Block Elements frames in 8, 16 or 256 colours or truecolour, optionally dithered, sized to the terminal."
 license = "GPL-3.0-only"
 repository = "https://github.com/MacCracken/kii"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "src/main.cyr"
@@ -23,17 +23,17 @@ stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "assert", "b
 # ANSI escapes, terminal size, and the stderr path-echo sanitizer.
 [deps.darshana]
 git = "https://github.com/MacCracken/darshana.git"
-tag = "1.7.0"
+tag = "1.8.1"
 modules = ["dist/darshana.cyr"]
 
 # CLI argument parsing.
 [deps.cmdit]
 git = "https://github.com/MacCracken/cmdit.git"
-tag = "1.5.0"
+tag = "1.5.3"
 modules = ["dist/cmdit.cyr"]
 
-# Image decode: PNG / baseline JPEG / BMP / GIF first frame → RGBA8.
+# Image decode: PNG / JPEG (baseline, progressive) / BMP / GIF first frame → RGBA8.
 [deps.chitra]
 git = "https://github.com/MacCracken/chitra.git"
-tag = "1.3.1"
+tag = "1.4.2"
 modules = ["dist/chitra.cyr"]

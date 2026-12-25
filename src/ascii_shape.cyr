@@ -4,7 +4,7 @@
 # LiberationMono-Regular.ttf (sha256 47ed5b5fcfe6b3c9...), 40 px in a 24x48 cell, baseline y = 35;
 # 2x3 regions of 12x16 px; each value is the region's ink, scaled per row
 # so the glyph with the most ink in that row reads 255.
-# Rasterized with ImageMagick 7.1.2-34, FreeType 2.15.0.
+# Rasterized with ImageMagick 7.1.2-38, FreeType 2.15.0.
 #
 # ASCII_SHAPE_GLYPHS[g] is glyph g's byte; ASCII_SHAPE_COV[g * 6 + k] is its
 # coverage in region k (row-major r0c0 r0c1 r1c0 r1c1 r2c0 r2c1, 0..255).

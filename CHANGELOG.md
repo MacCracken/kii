@@ -4,6 +4,129 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-24
+
+**Progressive JPEGs render, and JPEG colour is interpolated**
+([ADR 0008](docs/adr/0008-jpeg-via-chitra.md) § v2.8.0). cyrius 6.7.24, and every dependency at
+its newest tag. Large images render 4 to 8 times faster in the default lane, and reading a file
+costs its own size in memory.
+
+⚠ **The default output changes for most colour JPEGs.** Every other format is byte-identical to
+2.7.0 in every lane tried (12,784 of 12,784 corpus cases), apart from two kinds of BMP the
+corpus does not have (§ Changed).
+
+### Added
+
+- **Progressive JPEG (SOF2)**, from chitra 1.4.0. Through 2.7.0 kii refused one as `unsupported
+  JPEG feature (progressive, …)`. A file cut short after its first scans renders coarser and
+  warns, as a cut baseline JPEG does. One with more than 256 scans is refused, with the
+  `image dimensions are zero or past the policy ceiling` line; encoders write 6 to 20.
+- On AGNOS, inside a terminal emulator that sets its window's size, kii takes **that window's
+  grid**, and its pixel size for the cell. This is darshana 1.8.0's, which tests it on an agnos
+  kernel; there is no code of kii's in it, and kii has not been run in such a window. On the AGNOS
+  console the pixels stay 0, so the cell stays 10x20.
+
+### Changed
+
+- ⚠ **JPEG pixels.** A photo usually stores its colour at half resolution. chitra used to repeat
+  each colour sample over a 2 × 2 block; it now interpolates, as libjpeg-turbo does, and rounds
+  as libjpeg-turbo does at full resolution too. Against `djpeg` on the corpus's 41 JPEGs, 2.8.0
+  is byte-identical on **41**. 2.7.0 was on 3; it was off by up to 84 levels at an edge (0.1 to
+  2.9 on average) at half resolution, and by 1 to 3 at full.
+- ⚠ **Two kinds of BMP.** The unused fourth byte of a 32-bit `BI_RGB` pixel is ignored. 2.7.0
+  took it for transparency when any was non-zero, and left the pixels under 128 blank. The 5- and
+  6-bit channels of a 16-bit BMP go to the nearest level, which moves 14 levels by 1.
+- **The unsupported-JPEG line** names what chitra still refuses: `unsupported JPEG feature
+  (arithmetic coding, 12-bit, extended-sequential, lossless, hierarchical, CMYK/4-component, or
+  an Adobe colour transform)`.
+- **`could not read the full command line`** now needs a command line of exactly 2 MiB, or no
+  memory for the copy. The stdlib reads the arguments from the process's own stack, so kii also
+  runs where `/proc` is not mounted.
+- **cyrius 6.7.18 → 6.7.24**, darshana 1.7.0 → **1.8.1**, cmdit 1.5.0 → **1.5.3**, chitra 1.3.1 →
+  **1.4.2**. `lib/` was re-vendored whole (43 files, was 40) and `cyrius.lock` regenerated.
+  darshana 1.8.0's AGNOS code needs cyrius 6.7.22 or later, and chitra 1.4.2 needs 6.7.19, so the
+  pin moved first.
+- **The two x86_64 release binaries are 39 % smaller**: Linux 531,232 → 324,720 bytes, AGNOS
+  537,320 → 328,728. cyrius's dead-code elimination now drops unused data too. The aarch64 one is
+  built without it and grows 1 %, 1,313,272 → 1,326,752.
+- CI and the release workflow download cyrius's installer to a file, with retries, and then run
+  it. Piped into `sh`, a failed download was an empty script, which succeeded.
+
+### Fixed
+
+- **A directory on AGNOS** reads `is a directory, not an image file`, as on Linux, and not
+  `cannot open file`. The kernel gives one answer for a directory and for a missing file, so kii
+  asks again with a directory open, and tries to list it. The question was open since 2.0.1. On a
+  FAT or initrd volume the kernel does not list a directory by descriptor, so there the line is
+  still `cannot open file`.
+- **Reading a file costs its size once.** The stdlib kept every buffer it outgrew, so a file cost
+  two to four times its size. A 255 MB file that is no image took 514 MB and 1.47 s of CPU to
+  refuse, and now takes 255 MB and 0.07 s.
+
+### Measured
+
+- **The corpus**, 840 images, 837 of which decode (827 did in 2.7.0), 16 lane and tier sets off a
+  terminal, 2.8.0 against 2.7.0:
+
+  | Images | Number | Default frame changed | Changed in some lane |
+  |---|---:|---:|---:|
+  | PNG, GIF, BMP | 799 | 0 | 0 |
+  | JPEG, grey | 2 | 0 | 0 |
+  | JPEG, colour at full resolution | 10 | 2 | 9 |
+  | JPEG, colour at half resolution | 19 | 18 | 19 |
+  | JPEG, progressive | 10 | 10 (refused before) | 10 |
+
+- **On a terminal**, 595 cases (17 PNG, GIF and BMP images, seven lanes, five windows, two of
+  which report no pixels): all byte-identical.
+- **The shipped x86_64 Linux binary against the plain build**, since dead-code elimination changed:
+  13,440 of 13,440 corpus cases identical.
+- **CPU per render** at `--width 80`, the least of seven alternating rounds, on a busy host:
+
+  | Image | 2.7.0 | 2.8.0 | |
+  |---|---:|---:|---:|
+  | 256² logo, PNG | 3.73 ms | 1.51 ms | 2.5× |
+  | the same, `--mode blocks` | 18.7 ms | 12.6 ms | 1.5× |
+  | the same, `--mode iterm` | 24.7 ms | 12.5 ms | 2.0× |
+  | RAMGON, 1152×925 PNG | 427 ms | 69.9 ms | 6.1× |
+  | the same, `--mode iterm` | 1,919 ms | 698 ms | 2.7× |
+  | 2560×1600 PNG | 734 ms | 148 ms | 5.0× |
+  | 1920×1080 JPEG | 424 ms | 77.8 ms | 5.5× |
+  | 2592×1754 JPEG | 1,152 ms | 265 ms | 4.4× |
+
+  PNG's gain is mostly the stdlib's new inflate (sankoch 2.10.2), JPEG's chitra's decoder, and
+  the rest the compiler. More renders, and the `kii-bench` rows, are in
+  [`docs/benchmarks.md`](docs/benchmarks.md) § v2.8.0; none is slower.
+- **What a hostile file can cost** is re-measured in
+  [ADR 0002](docs/adr/0002-security-model.md) § v2.8.0. The heaviest found takes 635 MB (a PNG,
+  890 MB in 2.7.0) and 9.5 s of CPU (a progressive JPEG).
+
+### Tests
+
+- **1,270 assertions**, up from 1,246, all in the decode suite (213 → 237): a progressive JPEG
+  against the CRC-32 of `djpeg`'s pixels, the same file cut short, a stub of each of the four modes
+  chitra refuses by their marker (SOF1, SOF3, SOF5, SOF9), and what 32-bit and 16-bit BMP samples
+  mean. One expected value moved: the four-byte progressive stub is `truncated image`, since
+  chitra 1.4.0 reads on past its marker.
+- **A 22nd fuzz surface** (50,000 iterations, 9,761,000 in all) changes one to four bytes of a
+  real progressive JPEG, cuts a quarter of them short, and decodes. About one in five still
+  decodes. The older JPEG surface sends random bytes, which almost never form a scan.
+- **Planted defects.** Of five in the adapter, the decode suite catches all five and the new fuzz
+  surface three. On an agnos 1.58.2 kernel under QEMU the decode suite passes whole, and without
+  the directory question it fails.
+- `scripts/check-builds-agree.sh` gains the progressive fixture, 293 → 322 cases. The agnos build
+  under mirshi agrees on all of them, the directory one included.
+
+### Documentation
+
+- ADRs 0002, 0006, 0008, 0009 and 0015 are amended.
+- **The roadmap** drops what shipped or no longer holds: progressive JPEG, the file read's memory,
+  darshana 1.8.0, the directory diagnostic, and the zugot recipe, which exists. SOF1 is the one
+  JPEG mode still waiting on chitra.
+- The README's release list stopped at 2.2.0. The guide listed the image protocols as not
+  supported. SECURITY.md said ten fuzz surfaces. All three are corrected.
+- The generated glyph table names the ImageMagick it was last checked with (7.1.2-38); no value
+  moved.
+
 ## [2.7.0] - 2026-10-30
 
 **Every lane at the terminal's own cell shape** ([ADR 0015](docs/adr/0015-measured-cell.md)).

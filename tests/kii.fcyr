@@ -1,4 +1,5 @@
-# kii fuzz harness — two crash-safety surfaces in one binary.
+# kii fuzz harness — every surface in one binary (22 since v2.8.0). The first
+# ones are described here, the later ones at their own functions.
 #
 # 1. Arg parser (M1 sub-bite (d)): drives kii's flag set via
 #    kii_register_flags with deterministic LCG-generated random
@@ -90,6 +91,7 @@ var PNG_OUT_FUZZ_ITERS    = 20000;     # v2.4.0 — the PNG writer through chitr
 var KITTY_FUZZ_ITERS      = 20000;     # v2.5.0 — kitty escapes: keys, chunks, the payload back
 var SIXEL_FUZZ_ITERS      = 20000;     # v2.6.0 — Sixel frames decoded back to their codes
 var CELL_FUZZ_ITERS       = 1000000;   # v2.7.0 — geometry at any cell, and the measured cell
+var PROG_FUZZ_ITERS       = 50000;     # v2.8.0 — a progressive JPEG with bytes changed, or cut short
 
 # Per-iter argv shape. argc ∈ [1, FUZZ_MAX_ARGC]; each arg's body
 # is ≤ FUZZ_MAX_ARG_LEN bytes plus an optional "-"/"--" prefix.
@@ -2211,6 +2213,52 @@ fn fuzz_png_iter(scratch_buf, scratch_cap): i64 {
     return 0;
 }
 
+# ---- v2.8.0 progressive JPEG ---------------------------------------------
+# Random bytes after a SOI (fuzz_jpeg_iter) almost never form a scan, so that
+# surface does not reach the progressive decoder. This one starts from a file
+# that decodes, tests/fixtures/progressive.jpg (815 bytes, ten scans), changes
+# one to four of its bytes, cuts it short a quarter of the time, and decodes the
+# result. Contract: a decoded image is its own size in RGBA8 with every pixel
+# opaque (a JPEG has no alpha), and a refused one has a line of its own in
+# kii_decode_error_text. `_fz_prog_ok` and `_fz_prog_no` count both ends, and
+# main fails the run if either is 0: a surface that only refuses, or only
+# decodes, is not testing this.
+var _fz_prog_ok = 0;
+var _fz_prog_no = 0;
+
+fn fuzz_prog_iter(seed_buf, seed_len, scratch_buf): i64 {
+    memcpy(scratch_buf, seed_buf, seed_len);
+    var changes = 1 + _fz_hb_rand(4);
+    while (changes > 0) {
+        store8(scratch_buf + 2 + _fz_hb_rand(seed_len - 2), _fz_hb_rand(256));   # the SOI stays
+        changes = changes - 1;
+    }
+    var n = seed_len;
+    if (_fz_hb_rand(4) == 0) { n = 2 + _fz_hb_rand(seed_len - 1); }
+    file_write_all("/tmp/kii-fuzz-prog.jpg", scratch_buf, n);
+    var pstruct[160];
+    var rc = kii_decode_image("/tmp/kii-fuzz-prog.jpg", &pstruct);
+    var bad = 0;
+    if (rc == IMG_OK) {
+        _fz_prog_ok = _fz_prog_ok + 1;
+        var npx = load64(&pstruct + STRUCT_WIDTH_OFFSET) * load64(&pstruct + STRUCT_HEIGHT_OFFSET);
+        var px = load64(&pstruct + STRUCT_PIXELS_BUF_OFFSET);
+        if (npx <= 0 || load64(&pstruct + STRUCT_PIXELS_SIZE_OFFSET) != npx * 4) { bad = 1; }
+        var i = 0;
+        while (bad == 0 && i < npx) {
+            if (load8(px + i * 4 + 3) != 255) { bad = 1; }
+            i = i + 1;
+        }
+    } else {
+        _fz_prog_no = _fz_prog_no + 1;
+        if (streq(kii_decode_error_text(rc, KII_FMT_JPEG), "image decode failed") == 1) { bad = 1; }
+    }
+    alloc_reset();                     # the read, the decode's planes and coefficients
+    crc32_table = 0;                   # as the other decoder surfaces do after a reset
+    if (bad != 0) { return 0 - 1; }
+    return 0;
+}
+
 # One JPEG-fuzz iteration. Always prepends SOI (0xFFD8) so the byte stream
 # sniffs as JPEG and routes through chitra's JPEG decoder, then appends a
 # random payload. Random bytes after SOI fail in the marker/segment parser,
@@ -2543,6 +2591,23 @@ fn main(): i64 {
         if (fuzz_cell_iter() != 0) { cell_bad = cell_bad + 1; }
         cell_iter = cell_iter + 1;
     }
+    # v2.8.0: a damaged progressive JPEG. The seed is copied out of the heap,
+    # which every iteration resets. A missing fixture is a failure, not a skip.
+    var prog_seed[4096];
+    var prog_scratch[4096];
+    var prog_iter = 0;
+    var prog_bad  = 0;
+    var prog_len  = 0;
+    var prog_file = file_read_whole_max("tests/fixtures/progressive.jpg", 4096, &prog_len);
+    if (prog_file == 0 || prog_len < 4) { prog_bad = 1; }
+    else {
+        memcpy(&prog_seed, prog_file, prog_len);
+        while (prog_iter < PROG_FUZZ_ITERS) {
+            if (fuzz_prog_iter(&prog_seed, prog_len, &prog_scratch) != 0) { prog_bad = prog_bad + 1; }
+            prog_iter = prog_iter + 1;
+        }
+        if (_fz_prog_ok == 0 || _fz_prog_no == 0) { prog_bad = prog_bad + 1; }
+    }
 
     # ---- report ----------------------------------------------------
     # fmt_printf takes a vec for varargs (per lib/fmt.cyr — vec_get
@@ -2650,11 +2715,18 @@ fn main(): i64 {
     vec_push(args_cell, cell_bad);
     fmt_printf("fuzz: %d iterations passed (geometry at any cell, the measured cell; bad=%d)\n", args_cell);
 
+    var args_prog = vec_new();
+    vec_push(args_prog, prog_iter);
+    vec_push(args_prog, _fz_prog_ok);
+    vec_push(args_prog, _fz_prog_no);
+    vec_push(args_prog, prog_bad);
+    fmt_printf("fuzz: %d iterations passed (damaged progressive JPEG; decoded=%d, refused=%d, bad=%d)\n", args_prog);
+
     # v1.6.0: a non-zero bad count FAILS the run. Through v1.5.2 the bad
     # tallies were printed and the harness still said "fuzz: ok" and exited
     # 0, so CI's `./build/kii-fuzz` step could not go red on a contract
     # violation — only on a crash.
-    if (path_bad + geom_bad + emit_bad + diff_bad + env_bad + ascii_bad + area_bad + blk_cell_bad + blk_frame_bad + hb_bad + inv_bad + brl_bad + pout_bad + kt_bad + sx_bad + cell_bad != 0) {
+    if (path_bad + geom_bad + emit_bad + diff_bad + env_bad + ascii_bad + area_bad + blk_cell_bad + blk_frame_bad + hb_bad + inv_bad + brl_bad + pout_bad + kt_bad + sx_bad + cell_bad + prog_bad != 0) {
         println("fuzz: FAIL");
         return 1;
     }

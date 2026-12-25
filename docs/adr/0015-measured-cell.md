@@ -144,3 +144,11 @@ the cell to move a row or column.
 - chafa's terminal-size probe (the cell as the window's pixels over its cells) and its
   10x20 fallback (ADR 0014 § v2.6.0).
 - `ioctl_tty(2)`: TIOCGWINSZ and `struct winsize`.
+
+## Amendment — v2.8.0 (a terminal emulator on AGNOS has pixels)
+
+§ Context and § Consequences say an AGNOS terminal reports no pixels. darshana 1.8.0 narrows
+that to the console. Inside a terminal emulator, `tty_winsize_px` asks the channel between the
+emulator and its program, and where the emulator has set its window's size it answers with that
+window's grid and pixels. kii's code did not change: the cell is then measured, as on Linux. On
+the console, and in an emulator that sets nothing, the cell is still 10x20.

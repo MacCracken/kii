@@ -15,6 +15,7 @@
 # the 11 new ChitraErr → IMG_ERR_* mappings, the JPEG src-ctype sentinel
 # names (--verbose), the KII_FMT_* format tag, and e2e decode of a grayscale
 # + a YCbCr baseline JPEG fixture (tests/fixtures/{gradient,color}.jpg).
+# v2.8.0 adds a progressive one (progressive.jpg, 4:2:0), against djpeg's pixels.
 #
 # M3(a) sankoch zlib round-trip is kept verbatim: kii's tests still
 # call zlib_decompress directly, and the dep wiring is still load-bearing.
@@ -387,10 +388,11 @@ fn main() {
     assert_eq(_kii_map_chitra_err(CHITRA_ERR_OTHER),       IMG_ERR_MALFORMED,         "OTHER → HEADER (generic malformed)");
 
     # ---- JPEG mapping (chitra 0.3.0, v1.4.0 wiring) ----------------
-    # Malformed/corrupt baseline-JPEG codes collapse to IMG_ERR_MALFORMED
-    # (main phrases them per format → "malformed JPEG ..."); the five
-    # valid-but-unsupported deferred modes get the distinct
-    # IMG_ERR_UNSUPPORTED so the message doesn't cite PNG §11.2.2.
+    # Malformed/corrupt JPEG codes collapse to IMG_ERR_MALFORMED (main
+    # phrases them per format → "malformed JPEG ..."); the five
+    # valid-but-unsupported codes get the distinct IMG_ERR_UNSUPPORTED so the
+    # message doesn't cite PNG §11.2.2. JPEG_PROGRESSIVE is unreachable since
+    # chitra 1.4.0, which keeps the code defined.
     test_group("jpeg — _kii_map_chitra_err JPEG codes");
     assert_eq(_kii_map_chitra_err(CHITRA_ERR_JPEG_MARKER),      IMG_ERR_MALFORMED,      "JPEG_MARKER → HEADER");
     assert_eq(_kii_map_chitra_err(CHITRA_ERR_JPEG_SOF),         IMG_ERR_MALFORMED,      "JPEG_SOF → HEADER");
@@ -637,7 +639,7 @@ fn main() {
     assert_streq(kii_decode_error_text(IMG_ERR_UNSUPPORTED, KII_FMT_PNG),
       "unsupported image feature (unrecognized critical chunk, compression method, or color type)", "UNSUPPORTED / PNG");
     assert_streq(kii_decode_error_text(IMG_ERR_UNSUPPORTED, KII_FMT_JPEG),
-      "unsupported JPEG feature (progressive, arithmetic, 12-bit, non-baseline, CMYK/4-component, or an Adobe colour transform)",
+      "unsupported JPEG feature (arithmetic coding, 12-bit, extended-sequential, lossless, hierarchical, CMYK/4-component, or an Adobe colour transform)",
       "UNSUPPORTED / JPEG");
     # C-5: chitra also refuses OS/2 Huffman 1D and BI_CMYK as BMP_COMPRESSION,
     # which the old "BI_JPEG/BI_PNG compression" text did not cover.
@@ -759,17 +761,87 @@ fn main() {
     assert_eq(kii_decode_image("tests/fixtures/RAMGON.png", &pstr_fmt), IMG_OK, "RAMGON → IMG_OK");
     assert_eq(load64(&pstr_fmt + STRUCT_FORMAT_OFFSET), KII_FMT_PNG, "PNG input → format = PNG");
 
-    # (d) a progressive-JPEG stub (SOI + SOF2) is a VALID but unsupported
-    #     JPEG → IMG_ERR_UNSUPPORTED (not 'malformed'), and FORMAT = JPEG so
-    #     main can phrase the unsupported-feature diagnostic.
-    test_group("jpeg — progressive stub → IMG_ERR_UNSUPPORTED");
+    # (d) a progressive JPEG (SOF2), decoded since chitra 1.4.0 (kii v2.8.0;
+    #     through v2.7.0 it was IMG_ERR_UNSUPPORTED). 33x25 at 4:2:0 in ten
+    #     scans, from `cjpeg -quality 85 -sample 2x2 -progressive`. The CRC-32
+    #     and the points are of the pixels libjpeg-turbo 3.2.1's
+    #     `djpeg -ppm` writes for it. They hold the interpolated chroma too:
+    #     the box filter chitra used through 1.3.1 gives another CRC.
+    test_group("jpeg — decode e2e (progressive.jpg, 33x25 YCbCr 4:2:0, SOF2)");
+    var pstr_pj[160];
+    assert_eq(kii_decode_image("tests/fixtures/progressive.jpg", &pstr_pj), IMG_OK,
+      "progressive.jpg → IMG_OK");
+    assert_eq(load64(&pstr_pj + STRUCT_WIDTH_OFFSET),  33, "progressive width = 33");
+    assert_eq(load64(&pstr_pj + STRUCT_HEIGHT_OFFSET), 25, "progressive height = 25");
+    assert_eq(load64(&pstr_pj + STRUCT_SRC_COLOR_TYPE_OFFSET), 259, "src ctype 259 (JPEG YCbCr)");
+    assert_eq(load64(&pstr_pj + STRUCT_FORMAT_OFFSET), KII_FMT_JPEG, "format = JPEG");
+    assert_eq(load64(&pstr_pj + STRUCT_SEEN_IEND_OFFSET), 1, "ends in a real EOI → seen_iend 1");
+    var ppx = load64(&pstr_pj + STRUCT_PIXELS_BUF_OFFSET);
+    assert(ppx != 0, "progressive pixels_buf non-null");
+    var prgb[2480];                                           # 33 × 25 × 3 = 2,475
+    var pk = 0;
+    var popaque = 1;
+    while (pk < 33 * 25) {
+        store8(&prgb + pk * 3 + 0, load8(ppx + pk * 4 + 0));
+        store8(&prgb + pk * 3 + 1, load8(ppx + pk * 4 + 1));
+        store8(&prgb + pk * 3 + 2, load8(ppx + pk * 4 + 2));
+        if (load8(ppx + pk * 4 + 3) != 255) { popaque = 0; }
+        pk = pk + 1;
+    }
+    assert_eq(crc32(&prgb, 2475), 3749541752, "every pixel is djpeg's (CRC-32)");
+    assert_eq(popaque, 1, "every pixel is opaque");
+    assert_eq((load8(ppx) << 16) | (load8(ppx + 1) << 8) | load8(ppx + 2), 0x9C7E28,
+      "progressive (0,0) = 156,126,40");
+    var pmid = ppx + (12 * 33 + 20) * 4;
+    assert_eq((load8(pmid) << 16) | (load8(pmid + 1) << 8) | load8(pmid + 2), 0x0E101F,
+      "progressive (20,12) = 14,16,31");
+
+    #     Cut after its first scans it still decodes, coarser, and says it is
+    #     incomplete, as a truncated baseline file does.
+    test_group("jpeg — a progressive file cut short → IMG_OK, seen_iend = 0");
+    var pfull = 0;
+    var pfile = file_read_whole_max("tests/fixtures/progressive.jpg", 4096, &pfull);
+    assert_eq(pfull, 815, "progressive.jpg is 815 bytes");
+    var path_pc[256];
+    _scratch_path(&path_pc, "kii-decode-prog-cut.jpg");
+    file_write_all(&path_pc, pfile, 600);
+    var pstr_pc[160];
+    assert_eq(kii_decode_image(&path_pc, &pstr_pc), IMG_OK, "600 of 815 bytes → IMG_OK");
+    assert_eq(load64(&pstr_pc + STRUCT_SEEN_IEND_OFFSET), 0, "cut file → seen_iend 0");
+
+    #     A four-byte stub (SOI + SOF2) was the unsupported case through
+    #     v2.7.0. chitra now reads on past the marker, so it is what it is:
+    #     a file that ends early.
+    test_group("jpeg — progressive stub → IMG_ERR_TRUNCATED");
     var path_pg[256];
     _scratch_path(&path_pg, "kii-decode-prog.jpg");
     file_write_all(&path_pg, "\xFF\xD8\xFF\xC2", 4);          # SOI + SOF2 (progressive)
     var pstr_pg[160];
-    assert_eq(kii_decode_image(&path_pg, &pstr_pg), IMG_ERR_UNSUPPORTED,
-      "progressive JPEG → IMG_ERR_UNSUPPORTED");
+    assert_eq(kii_decode_image(&path_pg, &pstr_pg), IMG_ERR_TRUNCATED,
+      "progressive stub → IMG_ERR_TRUNCATED");
     assert_eq(load64(&pstr_pg + STRUCT_FORMAT_OFFSET), KII_FMT_JPEG, "stub tagged JPEG before decode");
+
+    #     The modes chitra still declines by their marker alone are VALID but
+    #     unsupported → IMG_ERR_UNSUPPORTED (not 'malformed'), and FORMAT =
+    #     JPEG so main can phrase the unsupported-feature diagnostic. A chitra
+    #     that learns one fails here, and the diagnostic then needs the word out.
+    test_group("jpeg — SOF1, SOF3, SOF5, SOF9 stubs → IMG_ERR_UNSUPPORTED");
+    var path_us[256];
+    _scratch_path(&path_us, "kii-decode-unsup.jpg");
+    var pstr_us[160];
+    file_write_all(&path_us, "\xFF\xD8\xFF\xC1", 4);
+    assert_eq(kii_decode_image(&path_us, &pstr_us), IMG_ERR_UNSUPPORTED,
+      "extended sequential (SOF1) → IMG_ERR_UNSUPPORTED");
+    assert_eq(load64(&pstr_us + STRUCT_FORMAT_OFFSET), KII_FMT_JPEG, "SOF1 stub tagged JPEG");
+    file_write_all(&path_us, "\xFF\xD8\xFF\xC3", 4);
+    assert_eq(kii_decode_image(&path_us, &pstr_us), IMG_ERR_UNSUPPORTED,
+      "lossless (SOF3) → IMG_ERR_UNSUPPORTED");
+    file_write_all(&path_us, "\xFF\xD8\xFF\xC5", 4);
+    assert_eq(kii_decode_image(&path_us, &pstr_us), IMG_ERR_UNSUPPORTED,
+      "hierarchical (SOF5) → IMG_ERR_UNSUPPORTED");
+    file_write_all(&path_us, "\xFF\xD8\xFF\xC9", 4);
+    assert_eq(kii_decode_image(&path_us, &pstr_us), IMG_ERR_UNSUPPORTED,
+      "arithmetic coding (SOF9) → IMG_ERR_UNSUPPORTED");
 
     # (e) a JPEG with SOI then a non-marker byte → malformed → IMG_ERR_MALFORMED
     #     (main prints "malformed JPEG ..." because FORMAT = JPEG).
@@ -824,6 +896,38 @@ fn main() {
         bmp_c = bmp_c + 1;
     }
     assert_eq(bmp_row_eq, 1, "bmp row 8 == row 0 at every column (no vertical variation)");
+
+    # (a2) What 32-bit and 16-bit BI_RGB samples mean (chitra 1.4.0, kii
+    #      v2.8.0). The fourth byte of a 32-bit pixel is unused, so the pixel is
+    #      opaque whatever it holds; through v2.7.0 one non-zero byte there made
+    #      the file read as having alpha, and its pixels under 128 were not
+    #      drawn. A 16-bit pixel's 5-bit channels go to the nearest level:
+    #      3, 28 and 7 of 31 are 24.7, 230.3 and 57.6 of 255. Bit replication,
+    #      used through v2.7.0, gave 24, 231 and 57.
+    test_group("bmp — BI_RGB samples: 32-bit is opaque, 16-bit rounds");
+    var bfile[64];
+    memset(&bfile, 0, 64);
+    memcpy(&bfile, "BM\x3E\x00\x00\x00\x00\x00\x00\x00\x36", 11);           # 62 bytes, pixels at 54
+    memcpy(&bfile + 14, "\x28\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00\x01\x00\x20", 15);   # 2x1, 32 bits
+    memcpy(&bfile + 54, "\x0A\xC8\xFA\x01\x0A\xC8\xFA\x7F", 8);        # two pixels, B G R unused
+    var path_bs[256];
+    _scratch_path(&path_bs, "kii-decode-samples.bmp");
+    file_write_all(&path_bs, &bfile, 62);
+    var pstr_bs[160];
+    assert_eq(kii_decode_image(&path_bs, &pstr_bs), IMG_OK, "2x1 32-bit BI_RGB → IMG_OK");
+    var bsp = load64(&pstr_bs + STRUCT_PIXELS_BUF_OFFSET);
+    assert_eq((load8(bsp) << 24) | (load8(bsp + 1) << 16) | (load8(bsp + 2) << 8) | load8(bsp + 3), 0xFAC80AFF,
+      "unused byte 1 → 250,200,10, opaque");
+    assert_eq((load8(bsp + 4) << 24) | (load8(bsp + 5) << 16) | (load8(bsp + 6) << 8) | load8(bsp + 7), 0xFAC80AFF,
+      "unused byte 127 → 250,200,10, opaque");
+    store8(&bfile + 2, 58);                                   # the file's size, the depth, one row
+    store8(&bfile + 28, 16);
+    memcpy(&bfile + 54, "\x87\x0F\x00\x00", 4);               # 3, 28, 7, then black
+    file_write_all(&path_bs, &bfile, 58);
+    assert_eq(kii_decode_image(&path_bs, &pstr_bs), IMG_OK, "2x1 16-bit BI_RGB → IMG_OK");
+    bsp = load64(&pstr_bs + STRUCT_PIXELS_BUF_OFFSET);
+    assert_eq((load8(bsp) << 24) | (load8(bsp + 1) << 16) | (load8(bsp + 2) << 8) | load8(bsp + 3), 0x19E63AFF,
+      "3, 28, 7 of 31 → 25,230,58");
 
     # (b) 16x16 GIF89a, four flat quadrants (red / lime / blue / white). Pins
     #     the palette path and the 0x300 | min_code_size sentinel. GIF is

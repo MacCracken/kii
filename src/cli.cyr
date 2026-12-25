@@ -312,8 +312,11 @@ fn kii_frame_cells_ok(cols, rows): i64 {
 #     through kii_err_flag_name; this is the fallback when no flag is named.
 #   - NOMEM (12, cmdit 1.3.1): a refused allocation, including a 0 handle
 #     from cmdit_new.
-#   - ARGV (13, cmdit 1.3.2): the stdlib could not read the whole command
-#     line (over 2 MiB, or no /proc). cmdit refuses to parse a prefix.
+#   - ARGV (13, cmdit 1.3.2): the whole command line could not be read.
+#     Through v2.7.0 that was one over 2 MiB, later one of exactly 2 MiB, or
+#     no /proc. The stdlib of v2.8.0 takes it from the process's own stack, so
+#     what is left is exactly 2 MiB (cmdit refuses that one length, which an
+#     older stdlib cut at) and no memory for the copy.
 fn kii_parse_error_line(err, flag): i64 {
     if (err == CMDIT_ERR_UNKNOWN)          { return "kii: unknown flag\n"; }
     if (err == CMDIT_ERR_MISSING_VALUE)    { return "kii: flag missing value\n"; }

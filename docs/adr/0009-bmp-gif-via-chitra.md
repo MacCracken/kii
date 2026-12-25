@@ -154,3 +154,17 @@ the same binary):
 | `PNG_ERR_IDAT_TOO_LARGE` (13) | `IMG_ERR_MEMORY` |
 
 Every other `PNG_ERR_X` is now `IMG_ERR_X`. The text above keeps the names it was written with.
+
+## Amendment — v2.8.0 (what a BMP's samples mean)
+
+chitra 1.4.0 changed two readings, and kii's frames with them. The adapter did not change.
+
+- **A 32-bit `BI_RGB` pixel is opaque.** The format calls its fourth byte unused. chitra through
+  1.3.1 took it for alpha as soon as one was non-zero in the file. kii draws alpha under 128 in
+  the terminal's own background, so 2.7.0 left an opaque picture with small values there
+  blank. Alpha a BMP declares (`BI_BITFIELDS` with an alpha mask) still counts.
+- **5- and 6-bit channels go to the nearest of 256 levels** instead of repeating their high bits.
+  Ten of the 64 6-bit levels and four of the 32 5-bit levels move, each by 1.
+
+The corpus has three BMPs, two of 24 bits and one whose alpha is declared, and none changed.
+Both readings were checked on files written for it, and `tests/decode.tcyr` pins them.

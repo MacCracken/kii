@@ -181,3 +181,21 @@ The adapter also shed what only the native decoder needed (R-2 of the v1.6.4 swe
 pstruct's `IDAT_*`, `PLTE_*` and `INTERLACE` slots are retired (their offsets left unused,
 so every live slot keeps its offset). The adapter's "depth-8 colour type 6" is now the one
 pixel format downscale accepts.
+
+## Amendment — v2.8.0 (the read: its memory, and directories on AGNOS)
+
+**A file costs its size once.** The stdlib's `file_read_whole_max` kept every buffer it outgrew,
+so reading a file took two to four times its size. cyrius 6.7.24's does not: a 255 MB file peaks
+at 255 MB, where 2.7.0 took 514 MB. The fallback the roadmap held, sizing the buffer from `fstat`
+first, is not needed.
+
+**A directory on AGNOS.** kii tells a directory by the read's `EISDIR`, and AGNOS answers a failed
+open with a bare -1, for a directory and for a missing file alike. So on that target, when the
+open fails, kii opens the path again with `AO_DIRECTORY` and lists it
+(`_kii_unread_path_is_dir`). Both have to work: the kernel's FAT and initrd opens ignore the flag,
+and would call any file kii could not read a directory. (No test holds that half: it takes a read
+that fails on such a volume. `tests/decode.tcyr` holds the first, on an agnos kernel.) The kernel
+lists directories by descriptor on ext2 and ZFS only, so a directory on a FAT volume still reads
+`cannot open file`, which is true, if less helpful. On Linux nothing changed. An `fstat` before
+the read, the other fix considered, would have put back the second look at the path that v1.6.4
+removed from every read; this one happens only after a refusal.

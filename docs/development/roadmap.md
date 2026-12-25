@@ -3,7 +3,7 @@
 > **Forward-facing only.** Shipped work is **deleted** from this file rather than
 > checked off in place — the record lives in [`../../CHANGELOG.md`](../../CHANGELOG.md)
 > (per-release detail) and [`state.md`](state.md) (the current snapshot). If an item
-> below has shipped, it should not be here. Current release **v2.7.0**. Every 2.x pin has
+> below has shipped, it should not be here. Current release **v2.8.0**. Every 2.x pin has
 > shipped, Tier 3 with it; what remains is gated on upstream, a candidate, or unscheduled.
 
 Each release is a single coherent cycle, smallest-first per AGNOS bite-discipline,
@@ -18,25 +18,19 @@ Two rules hold for every 2.x release:
   half-block lane at 16 colours ([ADR 0004](../adr/0004-half-block-floor-glyph.md),
   CLAUDE.md § Domain-specific rules). Every new lane or protocol is opt-in. A release
   that changes default bytes says so with ⚠ in the CHANGELOG and measures it over the
-  corpus, as 1.8.0, 1.9.0, 1.11.0 and 2.1.0 did.
+  corpus, as 1.8.0, 1.9.0, 1.11.0, 2.1.0 and 2.8.0 did.
 - **kii stays environment-blind.** No lane, tier or protocol is picked from `TERM`,
   `COLORTERM` or a terminal query: the caller names it. Output depends only on the
   arguments, the image and the terminal's size.
 
 ## Gated on upstream (no version until the dependency ships)
 
-- **Progressive-DCT JPEG** (chitra). chitra is baseline-only and refuses progressive
-  cleanly (`unsupported JPEG feature …`). Its roadmap lists it as a 1.x candidate needing
-  coefficient buffering across scans. It reaches kii on a `[deps.chitra]` re-pin, as PNG,
-  baseline JPEG, BMP and GIF did; kii's side is diagnostics, not decode
-  ([ADR 0009](../adr/0009-bmp-gif-via-chitra.md)).
-- **SOF1 extended-sequential JPEG, 8-bit Huffman** (chitra). Also a chitra 1.x candidate;
-  the same re-pin path.
-- **Peak memory when reading a file** (cyrius stdlib). `file_read_whole_max` keeps the
-  buffers it outgrows, so reading a file costs 2–4× its size
-  (`cyrius/docs/development/issues/2026-10-28-file-read-whole-keeps-outgrown-buffers.md`).
-  kii gets the fix on a toolchain re-pin. If upstream declines it, the fallback is
-  kii-side: size the buffer from `fstat` first, measured at 1.00×.
+- **SOF1 extended-sequential JPEG, 8-bit Huffman** (chitra). chitra refuses it by its
+  marker, and its roadmap lists it as a 1.x candidate. It reaches kii on a `[deps.chitra]`
+  re-pin, as progressive JPEG did at 2.8.0; kii's side is diagnostics, not decode
+  ([ADR 0009](../adr/0009-bmp-gif-via-chitra.md)): the word leaves the
+  `unsupported JPEG feature …` line, and `tests/decode.tcyr` sends an SOF1 stub that then fails.
+  `cjpeg -quality 23` and below writes such files unless given `-baseline`.
 
 ## Candidates (need a decision or evidence before a pin)
 
@@ -56,7 +50,10 @@ Two rules hold for every 2.x release:
   terminal's rows or by the image's aspect.
 - **`-` for standard input** as a path. `/dev/stdin` works today; `-` is the usual
   spelling.
-- **A man page, `kii(1)`**, and shell completions generated from the cmdit flag table.
+- **A man page, `kii(1)`**, and shell completions generated from the cmdit flag table. Nothing
+  upstream is missing: cmdit writes completion scripts (`cmdit_completions`, repaired at its
+  1.5.3) and lists the flags with their help (`cmdit_flag_*_at`). What kii needs is a decision on
+  how to print them, a flag or files made at release.
 - **The fewest bytes per row, exactly.** Both cell lanes choose each cell's encoding greedily,
   from the colours the row has set so far. The exact minimum over every encoding of the same
   colours is a shortest path over the colour state (at most 13 states a row at tier 16 on a
@@ -94,21 +91,17 @@ Two rules hold for every 2.x release:
   does, so it could leave the LF out there. It was seen with kitty's own parser (ADR 0014
   § v2.5.0); other terminals that read the protocol may move the cursor differently.
 - **The image protocols at the cell box's pixel size.** `--mode iterm` and `--mode kitty` send the
-  decoded image at its own resolution, and the terminal scales it; a 1-megapixel image costs about
-  0.65 s to write. Since 2.7.0 kii knows the cell's pixels where the terminal reports them
-  ([ADR 0015](../adr/0015-measured-cell.md)), so it could send no more than the box shows. What
-  holds it back: on a HiDPI display a terminal's pixel fields may count device pixels or points,
-  which is not known for each terminal, and capping at points would halve the resolution there.
-  It needs that answer per terminal, or a margin (twice the box) measured against the time saved.
+  decoded image at its own resolution, and the terminal scales it; a 1-megapixel image cost about
+  0.65 s to write at 2.6.0, and takes under half as long since 2.8.0. Since 2.7.0 kii knows the
+  cell's pixels where the terminal reports them ([ADR 0015](../adr/0015-measured-cell.md)), so
+  it could send no more than the box shows. What holds it back: on a HiDPI display a terminal's
+  pixel fields may count device pixels or points, which is not known for each terminal, and
+  capping at points would halve the resolution there. It needs that answer per terminal, or a
+  margin (twice the box) measured against the time saved.
 - **The Braille lane's level by hand** (`--threshold N` or similar). The lane inks dots at one
   level per frame, Otsu's ([ADR 0013](../adr/0013-braille-lane.md)), so the same picture at
   another width, or a set of frames meant to match, may get different levels. A fixed level
   is the obvious override; whether callers need it is not known.
-- **The directory diagnostic on agnos.** Run under mirshi, the agnos build reports a
-  directory as `cannot open file`, not `is a directory, not an image file`: kii recognizes a
-  directory by the read's `EISDIR`, and the agnos read error does not carry it (found at
-  2.0.1). Whether the agnos kernel reports it, or mirshi drops it in translation, decides
-  whether the fix is kii's (an `fstat` before the read) or upstream's.
 
 ## Not scheduled (outside kii's control)
 
@@ -119,7 +112,6 @@ Two rules hold for every 2.x release:
   terminal; kii ships byte-stable, so it can land at any time without gating a cut. The
   Linux console can also be read back: `/dev/vcsaN` holds each cell's glyph and attribute,
   which would check 2.1.0's console model against the kernel itself (it needs root).
-- **Marketplace recipe in zugot**: blocked on zugot tooling, not on kii.
 - **First BBS / MUD downstream consumer integrated**: a downstream-cycle deliverable. It is
   tracked here only because v1.0 named it. kii is the substrate, and v1.0's ADR-level scope
   keeps consumer integration out of the substrate's releases.
@@ -130,8 +122,8 @@ Durable boundaries on what kii is, not a version gate:
 
 - **Format decoders in-repo** — kii does not carry format decoders; it consumes them from
   the `chitra` substrate on a `[deps.chitra]` re-pin. PNG since v1.2.0, baseline JPEG since
-  v1.4.0, BMP + GIF since v1.5.0 — the last of which needed no decode change at all, which
-  is the anti-goal working as designed. See [ADR 0006](../adr/0006-adopt-chitra-decoder.md),
+  v1.4.0, BMP + GIF since v1.5.0, progressive JPEG since v2.8.0 — the last two of which
+  needed no decode change at all, which is the anti-goal working as designed. See [ADR 0006](../adr/0006-adopt-chitra-decoder.md),
   [ADR 0008](../adr/0008-jpeg-via-chitra.md) and [ADR 0009](../adr/0009-bmp-gif-via-chitra.md).
   (Sixel, 2.6.0, is a terminal protocol kii writes, not an image format it decodes.)
 - **Animated GIF / video-frame-pipe** — out of scope through 2.x: an animation is many

@@ -40,19 +40,24 @@ jobs:
           printf '%s' "$CYRIUS_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || {
             echo "could not read a semver pin from cyrius.cyml [package].cyrius (got '$CYRIUS_VERSION')"; exit 1; }
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          # Download, then run. In `curl … | sh` a failed download is an empty script, which
+          # succeeds, and the next step finds no `cyrius`.
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Build all targets
         # Three binaries since 2.0.1 (before, only x86_64 Linux, as `kii`):
         # - x86_64 Linux and agnos with CYRIUS_DCE=1, dead code eliminated
-        #   (about 56 % of each). 2.0.1 measured both against the plain build:
+        #   (about 56 % of each at 2.0.1, 70 % at 2.8.0). 2.0.1 measured both
+        #   against the plain build:
         #   every case of a 472-image corpus byte-identical, the agnos pair run
         #   under mirshi. ci.yml re-checks the x86_64 pair on every push, and
         #   the next step checks the binary being shipped.
         # - aarch64 plain: cyrius cannot compact an aarch64 ELF yet, so DCE
-        #   would only NOP-fill the dead code, at the same size.
+        #   NOP-fills the dead code and drops only the unused data (6.7.24:
+        #   1,326,752 → 1,188,984 bytes).
         # The plain x86_64 build is the reference for the check, not shipped.
         run: |
           cyrius deps

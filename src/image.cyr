@@ -13,8 +13,9 @@
 # into the generic "malformed" fallback.
 #
 # THE JPEG WIRING (v1.4.0): the adapter calls chitra_image_decode, which
-# sniffs the signature and routes to chitra's PNG or baseline-JPEG decoder,
-# normalizing both to the same canonical RGBA8. kii renders .jpg/.jpeg with
+# sniffs the signature and routes to chitra's PNG or JPEG decoder (baseline;
+# progressive too since chitra 1.4.0, kii v2.8.0), normalizing both to the
+# same canonical RGBA8. kii renders .jpg/.jpeg with
 # zero pipeline change — the adapter forwards JPEG's RGBA8 exactly as it does
 # PNG's. Decode failures are phrased per detected format
 # (STRUCT_FORMAT_OFFSET, set from the signature sniff before decode).
@@ -96,9 +97,11 @@ var IMG_ERR_RATIO_TOO_HIGH = 14; # RESERVED (see header): ratio bomb now -> DIME
 var IMG_ERR_FILE_TOO_LARGE = 15; # Input file exceeds KII_MAX_RAW_BYTES before any decode
 # (DoS guard: the slurp holds the whole file in RAM, which
 # the old streaming decoder avoided; cap it pre-read)
-var IMG_ERR_UNSUPPORTED    = 16; # Valid image, but an unsupported feature. JPEG (chitra is
-# baseline-only): progressive / arithmetic / 12-bit precision
-# / non-baseline SOF mode / CMYK 4-component. BMP (v1.5.0):
+var IMG_ERR_UNSUPPORTED    = 16; # Valid image, but an unsupported feature. JPEG (chitra
+# decodes baseline and, since 1.4.0, progressive): arithmetic
+# coding / 12-bit precision / extended-sequential (SOF1),
+# lossless or hierarchical modes / CMYK 4-component / an
+# Adobe colour transform it does not know. BMP (v1.5.0):
 # bpp outside {1,4,8,16,24,32} / BI_JPEG / BI_PNG / a bad
 # BI_BITFIELDS mask. Kept distinct from IMG_ERR_BITDEPTH so
 # the diagnostic doesn't cite the PNG §11.2.2 bit-depth
@@ -113,7 +116,8 @@ var IMG_ERR_INFLATE_LIMIT  = 17; # v1.6.0. A VALID PNG whose pixel data inflates
 # with its arm and text, because chitra keeps code 35 defined.
 var IMG_ERR_IS_DIR         = 18; # v1.6.4. The path is a directory. The old lseek
 # size probe reported an ext4 directory as "file exceeds size
-# ceiling" (its htree EOF is ~2^63); the read now says EISDIR.
+# ceiling" (its htree EOF is ~2^63); the read now says EISDIR,
+# and on agnos kii asks (v2.8.0).
 
 # ---- detected input format (for format-aware diagnostics) ----------
 # The adapter sniffs the signature before decode and records the format in
@@ -136,8 +140,9 @@ var KII_FMT_GIF     = 4;   # v1.5.0 — chitra 0.5.0 GIF (first frame only)
 var KII_MAX_RAW_BYTES = CHITRA_MAX_RAW_BYTES;
 
 # The three errno values the slurp distinguishes (file_read_whole_max returns
-# them negated). Linux numbering; on a target that reports a bare -1 they
-# fall through to IMG_ERR_OPEN, which is still a true statement.
+# them negated). Linux numbering. The stdlib sets EFBIG and ENOMEM itself on
+# every target; agnos reports a bare -1 for a failed open or read, so EISDIR
+# never comes from it (_kii_unread_path_is_dir, below, asks).
 var _KII_ENOMEM = 12;
 var _KII_EISDIR = 21;
 var _KII_EFBIG  = 27;
@@ -246,7 +251,7 @@ fn _kii_map_chitra_err(code): i64 {
     if (code == CHITRA_ERR_NO_IDAT)     { return IMG_ERR_NO_IMAGE_DATA; }
     # ---- JPEG (chitra 0.3.0) -------------------------------------------
     # (BMP + GIF codes follow, added at kii v1.5.0 / chitra 1.0.0.)
-    # Malformed / corrupt baseline-JPEG structure -> IMG_ERR_MALFORMED; main
+    # Malformed / corrupt JPEG structure -> IMG_ERR_MALFORMED; main
     # branches the wording on STRUCT_FORMAT (-> "malformed JPEG ..."). These
     # never collide with a PNG input — chitra routes by signature first, so
     # a PNG only ever yields codes 1-12 (plus 35 through chitra 1.2.x, below).
@@ -256,9 +261,11 @@ fn _kii_map_chitra_err(code): i64 {
     if (code == CHITRA_ERR_JPEG_DHT)     { return IMG_ERR_MALFORMED; }
     if (code == CHITRA_ERR_JPEG_SOS)     { return IMG_ERR_MALFORMED; }
     if (code == CHITRA_ERR_JPEG_ENTROPY) { return IMG_ERR_MALFORMED; }
-    # Valid but unsupported JPEG features (chitra stays baseline-only) ->
-    # a distinct code, so the message reads "unsupported JPEG feature ..."
-    # rather than the PNG §11.2.2 bit-depth wording.
+    # Valid but unsupported JPEG features -> a distinct code, so the message
+    # reads "unsupported JPEG feature ..." rather than the PNG §11.2.2
+    # bit-depth wording. JPEG_PROGRESSIVE is unreachable since chitra 1.4.0
+    # (kii v2.8.0), which decodes progressive files; chitra keeps the code
+    # defined, so the arm stays and the map is total.
     if (code == CHITRA_ERR_JPEG_PROGRESSIVE) { return IMG_ERR_UNSUPPORTED; }
     if (code == CHITRA_ERR_JPEG_ARITHMETIC)  { return IMG_ERR_UNSUPPORTED; }
     if (code == CHITRA_ERR_JPEG_PRECISION)   { return IMG_ERR_UNSUPPORTED; }
@@ -313,6 +320,28 @@ fn _kii_map_read_err(n): i64 {
     return IMG_ERR_OPEN;
 }
 
+# 1 when `path`, which could not be read, is a directory (v2.8.0). Linux says so
+# in the errno (EISDIR, above), so there it is 0 with no syscall. agnos refuses
+# to open a directory as a file with a bare -1, the answer it gives for a
+# missing file too, so kii asks again: an open with AO_DIRECTORY whose entries
+# can be listed. The listing is part of the test because the FAT and initrd
+# opens do not look at the flag. Through v2.7.0 a directory read there as
+# "cannot open file".
+#ifdef CYRIUS_TARGET_AGNOS
+fn _kii_unread_path_is_dir(path): i64 {
+    var fd = sys_open(path, strlen(path), AO_DIRECTORY);
+    if (fd < 0) { return 0; }
+    var ents[4096];
+    var got = sys_getdents(fd, &ents, 4096);
+    sys_close(fd);
+    if (got < 0) { return 0; }
+    return 1;
+}
+#endif
+#ifndef CYRIUS_TARGET_AGNOS
+fn _kii_unread_path_is_dir(path): i64 { return 0; }
+#endif
+
 # ---- the decode front-end ------------------------------------------
 # Slurp `path` (size-capped), sniff PNG / JPEG / BMP / GIF, decode via
 # chitra_image_decode → canonical RGBA8, and adapt the result into
@@ -337,7 +366,11 @@ fn kii_decode_image(path, pstruct): i64 {
     # the cap is the OOM guard). Works on pipes and /dev/stdin too. ----
     var n = 0;
     var src = file_read_whole_max(path, KII_MAX_RAW_BYTES, &n);
-    if (src == 0) { return _kii_map_read_err(n); }
+    if (src == 0) {
+        var read_err = _kii_map_read_err(n);
+        if (read_err == IMG_ERR_OPEN && _kii_unread_path_is_dir(path) == 1) { return IMG_ERR_IS_DIR; }
+        return read_err;
+    }
     if (n == 0) { return IMG_ERR_UNRECOGNIZED; }        # an empty file is no image
 
     # ---- sniff the format from the signature so main can phrase a decode
@@ -428,7 +461,7 @@ fn kii_decode_error_text(rc, fmt): i64 {
     if (rc == IMG_ERR_BITDEPTH)       { return "unsupported bit depth for this color type (PNG § 11.2.2)"; }
     if (rc == IMG_ERR_UNSUPPORTED) {
         if (fmt == KII_FMT_BMP)  { return "unsupported BMP feature (bit depth, compression method, or channel mask)"; }
-        if (fmt == KII_FMT_JPEG) { return "unsupported JPEG feature (progressive, arithmetic, 12-bit, non-baseline, CMYK/4-component, or an Adobe colour transform)"; }
+        if (fmt == KII_FMT_JPEG) { return "unsupported JPEG feature (arithmetic coding, 12-bit, extended-sequential, lossless, hierarchical, CMYK/4-component, or an Adobe colour transform)"; }
         return "unsupported image feature (unrecognized critical chunk, compression method, or color type)";
     }
     if (rc == IMG_ERR_NO_IMAGE_DATA) {

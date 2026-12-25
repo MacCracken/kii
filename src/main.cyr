@@ -2,8 +2,8 @@
 # Stdlib and the cmdit / darshana / chitra bundles are auto-included via
 # cyrius.cyml.
 #
-# Status: SHIPPED at v1.6.x — four input formats (PNG, baseline JPEG, BMP,
-# GIF first-frame) through the chitra substrate, four render lanes and,
+# Status: SHIPPED at v1.6.x — four input formats (PNG, JPEG, BMP, GIF
+# first-frame) through the chitra substrate, four render lanes and,
 # since v2.4.0–v2.6.0, the image protocols (--mode iterm, kitty, sixel)
 # (half-block default, --mode ascii shape-vector, since v2.0.0
 # --mode blocks, every Block Element, and since v2.3.0 --mode braille,
@@ -189,7 +189,7 @@ fn _eprint_quant_summary(path, pstruct, iterm_lane, kitty_lane, sixel_lane): i64
 # the version line see exactly `kii X.Y.Z` on stdout's first
 # line; humans get the Hawaiian gloss on the second.
 fn print_version(): i64 {
-    println("kii 2.7.0");
+    println("kii 2.8.0");
     println("kiʻi (Hawaiian: image / picture / likeness) — image → ANSI/ASCII-art converter");
     return 0;
 }
@@ -201,7 +201,7 @@ fn print_usage(fs): i64 {
     _eprint("  kii --version                              # version + etymology\n");
     _eprint("  kii --help                                 # this text\n");
     _eprint("  kii image.png                              # render, fitted to the terminal\n");
-    _eprint("  kii photo.jpg                              # baseline JPEG works too\n");
+    _eprint("  kii photo.jpg                              # JPEG works too\n");
     _eprint("  kii art.bmp                                # ...as do BMP and GIF (first frame)\n");
     _eprint("  kii --verbose image.png                    # frame + dimensions/format on stderr\n");
     _eprint("  kii --mode ascii image.png                 # text-glyph art (shape-vector, colored)\n");
@@ -343,7 +343,7 @@ fn main(): i64 {
     # Image decode via the chitra distlib (v1.2.0 PNG re-fold + v1.4.0 JPEG
     # wiring; see src/image.cyr's header + ADR 0006 / ADR 0008). kii_decode_image
     # slurps the file (size-capped), sniffs the signature, calls
-    # chitra_image_decode (PNG or baseline JPEG → canonical RGBA8), and adapts
+    # chitra_image_decode (PNG or JPEG → canonical RGBA8), and adapts
     # the result into pstruct as a depth-8 color_type=6 image — so the
     # downscale → quantize → emit pipeline below is byte-for-byte unchanged
     # for both formats. The detected format lands in STRUCT_FORMAT_OFFSET so
@@ -385,10 +385,12 @@ fn main(): i64 {
     var rows_bound = 0;
     # The terminal, read once (v2.7.0): its rows and columns size the frame
     # when --width is not given, and its pixels give the cell when
-    # --cell-size is not. darshana's tty_winsize_px is TIOCGWINSZ on Linux
-    # and winsize#60 on agnos, which reports no pixels; it is -1 when stdout
-    # is not a terminal, so a frame written to a file or a pipe keeps the
-    # 10x20 cell and its v2.6.0 bytes.
+    # --cell-size is not. darshana's tty_winsize_px is TIOCGWINSZ on Linux.
+    # On agnos it is the window of the terminal emulator kii runs in, where the
+    # emulator set one (darshana 1.8.0, kii v2.8.0), and otherwise the console,
+    # winsize#60, which has no pixels. It is -1 on Linux when stdout is not a
+    # terminal, so a frame written to a file or a pipe keeps the 10x20 cell
+    # (v2.6.0's).
     var term_rows = 0;
     var term_cols = 0;
     var term_xpix = 0;
@@ -415,7 +417,8 @@ fn main(): i64 {
     } else {
         # Detection, from the read above. On Linux it is the ioctl TIOCGWINSZ;
         # on agnos (darshana 0.8.0+) the winsize#60 syscall reading the
-        # framebuffer console grid. Both return 0 + set the out slots on
+        # framebuffer console grid, or since darshana 1.8.0 the emulator
+        # window's own. Both return 0 + set the out slots on
         # success, -1 on failure (non-TTY / FB-not-up). (The pre-0.8.0 agnos
         # gate is gone: darshana's agnos branch no longer collides with
         # `kill`#16 — it calls winsize#60 directly, so kii sizes to the real

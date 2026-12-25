@@ -666,3 +666,59 @@ dithered into cube colours breaks the runs), RAMGON 432,598 (605,462).
 **Corpus.** From 2.6.0 the corpus is `scripts/corpus.sh`'s list, 832 images on this host (763 PNG,
 40 JPEG, 26 GIF, 3 BMP). Through 2.5.0 it was a 472-image list without a recorded recipe, so earlier
 corpus figures are not directly comparable with later ones.
+
+## v2.8.0 — toolchain 6.7.18 → 6.7.24, deps to newest
+
+Host: x86_64 Linux, 16 cores, Cyrius `6.7.24` against v2.7.0 built with its own `6.7.18`. The
+host was busy with other work throughout (load average 35–75), so every figure is the least of
+several rounds that alternate the two builds, and the ratios say more than the times.
+
+**CPU per run** (user + system), `--width 80` unless a lane is named, least of seven rounds:
+
+| Render | v2.7.0 | v2.8.0 | |
+|---|---:|---:|---:|
+| archlinux-logo 256² PNG | 3.73 ms | 1.51 ms | 2.5× |
+| the same, `--mode ascii` | 5.25 ms | 3.05 ms | 1.7× |
+| the same, `--mode blocks` | 18.68 ms | 12.57 ms | 1.5× |
+| the same, `--mode braille` | 5.56 ms | 3.01 ms | 1.8× |
+| the same, `--mode sixel` | 46.51 ms | 27.52 ms | 1.7× |
+| the same, `--mode iterm` | 24.70 ms | 12.48 ms | 2.0× |
+| RAMGON 1152×925 PNG | 427.4 ms | 69.9 ms | 6.1× |
+| RAMGON, `--mode sixel` | 548.3 ms | 153.2 ms | 3.6× |
+| RAMGON, `--mode iterm` | 1,919 ms | 698.4 ms | 2.7× |
+| elarun background 2560×1600 PNG | 733.8 ms | 147.6 ms | 5.0× |
+| `oversize.png`, 2370² | 317.4 ms | 39.0 ms | 8.1× |
+| elarun.jpg 1920×1080, 4:2:0 | 424.3 ms | 77.8 ms | 5.5× |
+| background.jpg 2592×1754, 4:2:0 | 1,152 ms | 264.7 ms | 4.4× |
+| examples.jpg 894×4056, 4:4:4 | 1,426 ms | 252.3 ms | 5.6× |
+| a small GIF | 12.11 ms | 9.06 ms | 1.3× |
+
+**`kii-bench`**, least of three alternating rounds:
+
+| Bench | v2.7.0 | v2.8.0 | |
+|---|---:|---:|---:|
+| `quantize_nearest_rgb @ 1024×1024` | 161 ns | 150 ns | −7 % |
+| end-to-end RAMGON → 80×24 | 640 ms | 78.4 ms | −88 % |
+| end-to-end RAMGON → 120×40 | 635 ms | 95.1 ms | −85 % |
+| end-to-end RAMGON → 200×60 | 546 ms | 78.4 ms | −86 % |
+| point sampling, 160×96 | 0.275 ms | 0.229 ms | −17 % |
+| area sampling, 160×96 | 4.76 ms | 3.07 ms | −35 % |
+| point sampling, 400×240 | 1.96 ms | 1.11 ms | −43 % |
+| area sampling, 400×240 | 21.3 ms | 13.9 ms | −35 % |
+| blocks, 80×32 cells | 35.3 ms | 24.1 ms | −32 % |
+| blocks, 200×80 cells | 137 ms | 96.0 ms | −30 % |
+| `png_decode` 256² | 2.81 ms | 0.746 ms | −73 % |
+| `png_decode` 2560×1600 | 1,008 ms | 194 ms | −81 % |
+
+- **Nothing is slower.** The rows without a decode ran up to 2.4 times their least from one round
+  to the next, in both builds, so their gains are a direction and not a size. The decode rows are
+  well past that. (The 1024² decode bench has no fixture on this host and skips.)
+- **PNG** decode is mostly inflate, and that is where it went faster: the stdlib's sankoch went
+  2.8.9 → 2.10.2, and chitra's own notes put a 256² PNG's decode at 5 to 7 times faster with it.
+  **JPEG** is chitra
+  1.4.x: a Huffman lookahead table, one transform per block, and no call per pixel. The lanes'
+  own code did not change, so its share is the compiler's.
+- **Against v2.6.0's section** these times are high for v2.7.0 too (RAMGON took 197 ms there on a
+  quiet host). Compare within a table only.
+- **Reading a file**: 255 MB that is no image takes 0.07 s of CPU, was 1.47 s, with half the
+  memory. Peaks for the heaviest inputs are in [ADR 0002](adr/0002-security-model.md) § v2.8.0.
